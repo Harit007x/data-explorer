@@ -1,0 +1,14 @@
+{
+  // The build config plus the tests it deliberately excludes, so `typecheck` covers the whole tree
+  // while `build` still emits only what ships.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": true,
+    // Tests use top-level await; the build stays on commonjs because that is what
+    // `node dist/index.js` runs.
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "types": ["node", "vitest/globals"]
+  },
+  "include": ["src/**/*"]
+}

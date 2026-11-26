@@ -1,0 +1,6 @@
+# The app is behind sign-in; your marketing site is the one for search.
+# Pages stay crawlable so Google can read their noindex (public/_headers) and drop them;
+# the API is not pages at all.
+User-agent: *
+Disallow: /api/
+Disallow: /.well-known/
