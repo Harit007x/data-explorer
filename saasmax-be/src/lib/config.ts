@@ -8,3 +8,11 @@ export const frontendUrl = () =>
   (process.env.FRONTEND_URL || "http://localhost:5173").replace(/\/$/, "");
 
 export const isProduction = () => process.env.NODE_ENV === "production";
+
+/** How to reach ClickHouse. Defaults match docker-compose.yaml. */
+export const clickhouseConfig = () => ({
+  url: process.env.CLICKHOUSE_URL || "http://localhost:8123",
+  username: process.env.CLICKHOUSE_USER || "admin",
+  password: process.env.CLICKHOUSE_PASSWORD || "admin",
+  database: process.env.CLICKHOUSE_DB || "analytics",
+});
