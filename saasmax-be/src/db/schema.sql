@@ -28,3 +28,25 @@ CREATE TABLE IF NOT EXISTS zones
 )
 ENGINE = MergeTree
 ORDER BY zone_id;
+
+-- Pre-aggregated totals per day and pickup zone, for the top-zones query.
+CREATE TABLE IF NOT EXISTS zone_daily
+(
+    day        Date,
+    pu_zone_id UInt16,
+    trips      UInt64,
+    revenue    Decimal(38, 2)
+)
+ENGINE = MergeTree
+ORDER BY (day, pu_zone_id);
+
+-- Rebuilds zone_daily from trips FINAL every minute, so duplicates are never counted.
+CREATE MATERIALIZED VIEW IF NOT EXISTS zone_daily_mv
+REFRESH EVERY 1 MINUTE TO zone_daily
+AS SELECT
+    toDate(pickup_at) AS day,
+    pu_zone_id,
+    count()           AS trips,
+    sum(total_amount) AS revenue
+FROM trips FINAL
+GROUP BY day, pu_zone_id;

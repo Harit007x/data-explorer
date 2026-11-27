@@ -1,13 +1,11 @@
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { Bar, BarChart, CartesianGrid, XAxis } from "recharts";
-import { CalendarIcon, CheckCircleFillIcon, ChevronDownIcon, ClockIcon, CloseCircleFillIcon, DollarCircleIcon, LoaderIcon, RouteIcon, SearchIcon, TaxiIcon } from "@ds/icons";
+import { CalendarIcon, ChevronDownIcon, ClockIcon, DollarCircleIcon, RouteIcon, TaxiIcon } from "@ds/icons";
 
-import { Badge } from "@ds/ui/badge";
 import { Button } from "@ds/ui/button";
 import { ButtonGroup } from "@ds/ui/button-group";
 import { Calendar } from "@ds/ui/calendar";
 import { type ChartConfig, ChartContainer, ChartTooltip, ChartTooltipContent } from "@ds/ui/chart";
-import { Checkbox } from "@ds/ui/checkbox";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -15,28 +13,13 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from "@ds/ui/dropdown-menu";
-import { Input } from "@ds/ui/input";
 import { Metric, Page, PageSection, PageTitle, Panel, PanelRow, TileGrid } from "@ds/layout";
 import { Popover, PopoverContent, PopoverTrigger } from "@ds/ui/popover";
 import { SegmentedControl } from "@ds/ui/segmented-control";
 import { StatTile } from "@ds/ui/stat-tile";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@ds/ui/table";
-import {
-  BREAKDOWN,
-  SALES,
-  // STATS,
-  TRANSACTIONS,
-  type Period,
-  type TransactionStatus,
-} from "./sample-data";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@ds/ui/table";
 import { useStats } from "@/hooks/use-stats";
+import { useDaily, useHourly, useTopZones } from "@/hooks/use-insights";
 
 const STAT_ICONS = [
   <TaxiIcon key="trips" />,
@@ -48,11 +31,6 @@ const STAT_ICONS = [
 const money = (value: number) =>
   value.toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
 
-
-/**
- * An example dashboard that shows the design system at work: KPI tiles,
- * two charts and a table. Its numbers come from `sample-data.ts`.
- */
 export default function DashboardPage() {
   const { data: stats, error } = useStats();
   const tiles = [
@@ -64,31 +42,21 @@ export default function DashboardPage() {
   return (
     <Page>
       <PageSection>
-        <PageTitle
-          title="Dashboard"
-          actions={<RangePicker />}
-        />
-        <p>{error?.message}</p>
+        <PageTitle title="Dashboard" actions={<RangePicker />} />
+        {error && <p className="text-destructive">{error.message}</p>}
         <TileGrid>
           {tiles.map((stat, index) => (
-            <StatTile
-              key={stat.label}
-              label={stat.label}
-              value={stat.value}
-              // tone={stat.tone}
-              icon={STAT_ICONS[index]}
-            // change={stat.change}
-            />
+            <StatTile key={stat.label} label={stat.label} value={stat.value} icon={STAT_ICONS[index]} />
           ))}
         </TileGrid>
       </PageSection>
 
       <PanelRow>
-        <SalesTrend />
-        <RevenueBreakdown />
+        <HourlyChart />
+        <DailyChart />
       </PanelRow>
 
-      <RecentTransactions />
+      <TopZones />
     </Page>
   );
 }
@@ -129,232 +97,125 @@ function RangePicker() {
   );
 }
 
-function Legend({ items }: { items: { label: string; color: string }[] }) {
-  return (
-    <div className="flex flex-wrap items-center gap-4 text-subhead">
-      {items.map((item) => (
-        <span key={item.label} className="flex items-center gap-1.5">
-          <span className="size-2.5 rounded-[0.1875rem]" style={{ background: item.color }} />
-          {item.label}
-        </span>
-      ))}
-    </div>
-  );
-}
+type HourMetric = "avgFare" | "avgDistance";
 
-const salesConfig = {
-  newUsers: { label: "New User", color: "var(--chart-1)" },
-  existing: { label: "Existing User", color: "var(--chart-2)" },
+const hourlyConfig = {
+  avgFare: { label: "Avg fare ($)", color: "var(--chart-1)" },
+  avgDistance: { label: "Avg distance (mi)", color: "var(--chart-1)" },
 } satisfies ChartConfig;
 
-function SalesTrend() {
-  const [period, setPeriod] = useState<Period>("monthly");
-  const data = SALES[period];
-  const total = data.reduce((sum, row) => sum + row.newUsers + row.existing, 0);
+function HourlyChart() {
+  const { data, error } = useHourly();
+  const [metric, setMetric] = useState<HourMetric>("avgFare");
+  const peak = data?.reduce((best, row) => (row[metric] > best[metric] ? row : best));
 
   return (
     <Panel
-      title="Sales Trend"
+      title="By Hour of Day"
       actions={
-        <SegmentedControl<Period>
-          aria-label="Period"
+        <SegmentedControl<HourMetric>
+          aria-label="Metric"
           size="sm"
-          value={period}
-          onChange={setPeriod}
+          value={metric}
+          onChange={setMetric}
           options={[
-            { value: "weekly", label: "Weekly" },
-            { value: "monthly", label: "Monthly" },
-            { value: "yearly", label: "Yearly" },
+            { value: "avgFare", label: "Fare" },
+            { value: "avgDistance", label: "Distance" },
           ]}
         />
       }
     >
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <Metric label="Total Revenue" value={money(total)} />
-        <Legend
-          items={[
-            { label: "New User", color: "var(--chart-1)" },
-            { label: "Existing User", color: "var(--chart-2)" },
-          ]}
-        />
-      </div>
-      <ChartContainer config={salesConfig} className="aspect-auto h-72 w-full">
-        <BarChart data={data} barCategoryGap="28%" margin={{ top: 8, left: 0, right: 0, bottom: 0 }}>
-          <defs>
-            <pattern id="hatch" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
-              <rect width="8" height="8" fill="var(--color-newUsers)" />
-              <line x1="0" y1="0" x2="0" y2="8" stroke="white" strokeOpacity="0.16" strokeWidth="3" />
-            </pattern>
-          </defs>
+      {error && <p className="text-destructive">{error.message}</p>}
+      <Metric label="Peak hour" value={peak ? `${peak.hour}:00` : "—"} />
+      <ChartContainer config={hourlyConfig} className="aspect-auto h-72 w-full">
+        <BarChart data={data ?? []} margin={{ top: 8, left: 0, right: 0, bottom: 0 }}>
           <CartesianGrid vertical={false} strokeDasharray="4 4" />
-          <XAxis dataKey="label" tickLine={false} axisLine={false} tickMargin={10} />
-          <ChartTooltip cursor={false} content={<ChartTooltipContent />} />
-          {/* The background-coloured stroke opens a small gap between the stacked segments. */}
-          <Bar dataKey="newUsers" stackId="a" fill="url(#hatch)" isAnimationActive={false} radius={10} stroke="var(--panel-surface)" strokeWidth={3} />
-          <Bar dataKey="existing" stackId="a" fill="var(--color-existing)" isAnimationActive={false} radius={10} stroke="var(--panel-surface)" strokeWidth={3} />
+          <XAxis dataKey="hour" tickLine={false} axisLine={false} tickMargin={10} />
+          <ChartTooltip
+            cursor={false}
+            content={<ChartTooltipContent labelFormatter={(_, payload) => `${payload?.[0]?.payload.hour}:00`} />}
+          />
+          <Bar dataKey={metric} fill={`var(--color-${metric})`} radius={6} isAnimationActive={false} />
         </BarChart>
       </ChartContainer>
     </Panel>
   );
 }
 
-const breakdownConfig = {
-  online: { label: "Online", color: "var(--chart-3)" },
-  offline: { label: "Offline", color: "var(--chart-4)" },
+const dailyConfig = {
+  trips: { label: "Trips", color: "var(--chart-2)" },
 } satisfies ChartConfig;
 
-function RevenueBreakdown() {
-  const total = BREAKDOWN.reduce((sum, row) => sum + row.online - row.offline, 0) * 60;
+function DailyChart() {
+  const { data, error } = useDaily();
+  const busiest = data?.reduce((best, row) => (row.trips > best.trips ? row : best));
+
   return (
-    <Panel title="Revenue Breakdown">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <Metric label="Total Revenue" value={money(total)} />
-        <Legend
-          items={[
-            { label: "Online", color: "var(--chart-3)" },
-            { label: "Offline", color: "var(--chart-4)" },
-          ]}
-        />
-      </div>
-      <ChartContainer config={breakdownConfig} className="aspect-auto h-72 w-full">
-        <BarChart data={BREAKDOWN} stackOffset="sign" barCategoryGap="22%" margin={{ top: 8, left: 0, right: 0, bottom: 0 }}>
+    <Panel title="Trips per Day">
+      {error && <p className="text-destructive">{error.message}</p>}
+      <Metric label="Busiest day" value={busiest ? busiest.day : "—"} />
+      <ChartContainer config={dailyConfig} className="aspect-auto h-72 w-full">
+        <BarChart data={data ?? []} margin={{ top: 8, left: 0, right: 0, bottom: 0 }}>
           <CartesianGrid vertical={false} strokeDasharray="4 4" />
           <XAxis
-            dataKey="slot"
+            dataKey="day"
             tickLine={false}
             axisLine={false}
             tickMargin={10}
-            interval={0}
-            tickFormatter={(slot: number) => (slot % 3 === 1 ? BREAKDOWN[slot].day : "")}
+            tickFormatter={(day: string) => String(Number(day.slice(8)))}
           />
           <ChartTooltip
             cursor={false}
             content={
               <ChartTooltipContent
-                labelFormatter={(_, payload) => payload?.[0]?.payload.day}
-                formatter={(value, name) => (
-                  <span className="flex w-full justify-between gap-4">
-                    <span className="text-muted-foreground">
-                      {breakdownConfig[name as keyof typeof breakdownConfig].label}
+                formatter={(value, _name, item) => {
+                  const change = item.payload.pctChange as number | null;
+                  return (
+                    <span className="flex w-full justify-between gap-4">
+                      <span className="text-muted-foreground">Trips</span>
+                      <span className="font-medium tabular-nums">
+                        {Number(value).toLocaleString()}
+                        {change !== null && ` (${change > 0 ? "+" : ""}${change}%)`}
+                      </span>
                     </span>
-                    <span className="font-medium tabular-nums">{Math.abs(Number(value))}</span>
-                  </span>
-                )}
+                  );
+                }}
               />
             }
           />
-          <Bar dataKey="online" stackId="a" fill="var(--color-online)" isAnimationActive={false} radius={8} stroke="var(--panel-surface)" strokeWidth={2} />
-          <Bar dataKey="offline" stackId="a" fill="var(--color-offline)" isAnimationActive={false} radius={8} stroke="var(--panel-surface)" strokeWidth={2} />
+          <Bar dataKey="trips" fill="var(--color-trips)" radius={6} isAnimationActive={false} />
         </BarChart>
       </ChartContainer>
     </Panel>
   );
 }
 
-const STATUS: Record<
-  TransactionStatus,
-  { label: string; variant: "warning" | "success" | "danger"; icon: React.ReactNode }
-> = {
-  pending: { label: "Pending", variant: "warning", icon: <LoaderIcon /> },
-  success: { label: "Success", variant: "success", icon: <CheckCircleFillIcon /> },
-  failed: { label: "Failed", variant: "danger", icon: <CloseCircleFillIcon /> },
-};
-
-function RecentTransactions() {
-  const [query, setQuery] = useState("");
-  const [selected, setSelected] = useState<Set<string>>(new Set());
-  const rows = useMemo(() => {
-    const needle = query.trim().toLowerCase();
-    if (!needle) return TRANSACTIONS;
-    return TRANSACTIONS.filter((row) =>
-      [row.id, row.customer, row.product, row.status].some((field) =>
-        field.toLowerCase().includes(needle),
-      ),
-    );
-  }, [query]);
-  const allSelected = rows.length > 0 && rows.every((row) => selected.has(row.id));
-  const toggle = (id: string) =>
-    setSelected((current) => {
-      const next = new Set(current);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
+function TopZones() {
+  const { data, error } = useTopZones();
 
   return (
-    <Panel
-      title="Recent Transactions"
-      actions={
-        <div className="relative w-full sm:w-72">
-          <SearchIcon className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-          {/* sm:pl-9 too: a kit may set its own padding per breakpoint (Skita's sm:px-2.5), which would win over plain pl-9. */}
-          <Input
-            aria-label="Search transactions"
-            className="pl-9 sm:pl-9"
-            placeholder="Search..."
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-          />
-        </div>
-      }
-    >
+    <Panel title="Top 10 Pickup Zones by Revenue">
+      {error && <p className="text-destructive">{error.message}</p>}
       <Table>
         <TableHeader>
           <TableRow>
-            <TableHead>
-              <Checkbox
-                aria-label="Select all"
-                checked={allSelected}
-                onCheckedChange={(checked) =>
-                  setSelected(checked ? new Set(rows.map((row) => row.id)) : new Set())
-                }
-              />
-            </TableHead>
-            <TableHead>ID</TableHead>
-            <TableHead>Customer</TableHead>
-            <TableHead>Product</TableHead>
-            <TableHead>Status</TableHead>
-            <TableHead className="text-right">Qty</TableHead>
-            <TableHead className="text-right">Unit Price</TableHead>
-            <TableHead className="text-right">Total</TableHead>
+            <TableHead>#</TableHead>
+            <TableHead>Zone</TableHead>
+            <TableHead>Borough</TableHead>
+            <TableHead className="text-right">Trips</TableHead>
+            <TableHead className="text-right">Revenue</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
-          {rows.map((row) => {
-            const status = STATUS[row.status];
-            return (
-              <TableRow key={row.id} data-state={selected.has(row.id) ? "selected" : undefined}>
-                <TableCell>
-                  <Checkbox
-                    aria-label={`Select #${row.id}`}
-                    checked={selected.has(row.id)}
-                    onCheckedChange={() => toggle(row.id)}
-                  />
-                </TableCell>
-                <TableCell className="font-medium underline underline-offset-4">#{row.id}</TableCell>
-                <TableCell>{row.customer}</TableCell>
-                <TableCell>{row.product}</TableCell>
-                <TableCell>
-                  <Badge variant={status.variant} className="text-footnote">
-                    {status.icon}
-                    {status.label}
-                  </Badge>
-                </TableCell>
-                <TableCell className="text-right tabular-nums">{row.qty}</TableCell>
-                <TableCell className="text-right tabular-nums">{money(row.unitPrice)}</TableCell>
-                <TableCell className="text-right font-medium tabular-nums">
-                  {money(row.qty * row.unitPrice)}
-                </TableCell>
-              </TableRow>
-            );
-          })}
-          {rows.length === 0 && (
-            <TableRow>
-              <TableCell colSpan={8} className="text-center text-muted-foreground">
-                No transactions match “{query}”.
-              </TableCell>
+          {data?.map((row, index) => (
+            <TableRow key={row.zone}>
+              <TableCell className="tabular-nums">{index + 1}</TableCell>
+              <TableCell className="font-medium">{row.zone}</TableCell>
+              <TableCell>{row.borough}</TableCell>
+              <TableCell className="text-right tabular-nums">{row.trips.toLocaleString()}</TableCell>
+              <TableCell className="text-right font-medium tabular-nums">{money(row.revenue)}</TableCell>
             </TableRow>
-          )}
+          ))}
         </TableBody>
       </Table>
     </Panel>
