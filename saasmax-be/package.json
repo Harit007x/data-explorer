@@ -12,11 +12,14 @@
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit -p tsconfig.test.json",
     "format": "prettier --write .",
-    "load:initial": "ts-node src/scripts/load-initial.ts"
+    "load:initial": "ts-node src/scripts/load-initial.ts",
+    "producer": "ts-node src/scripts/producer.ts",
+    "worker": "ts-node src/worker.ts"
   },
   "license": "UNLICENSED",
   "packageManager": "pnpm@10.12.4",
   "dependencies": {
+    "@aws-sdk/client-sqs": "^3.1178.0",
     "@clickhouse/client": "^1.25.0",
     "cors": "^2.8.5",
     "dotenv-flow": "^4.1.0",

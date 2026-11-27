@@ -1,6 +1,6 @@
 import { getDaily, getHourly, getTopZones } from "@/services/insights.service";
-import { useApi } from "./use-api";
+import { LIVE_REFRESH_MS, useApi } from "./use-api";
 
-export const useHourly = () => useApi(getHourly);
-export const useTopZones = () => useApi(getTopZones);
-export const useDaily = () => useApi(getDaily);
+export const useHourly = () => useApi(getHourly, LIVE_REFRESH_MS);
+export const useTopZones = () => useApi(getTopZones, LIVE_REFRESH_MS);
+export const useDaily = () => useApi(getDaily, LIVE_REFRESH_MS);

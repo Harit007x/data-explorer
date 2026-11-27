@@ -18,6 +18,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@ds/ui/popover";
 import { SegmentedControl } from "@ds/ui/segmented-control";
 import { StatTile } from "@ds/ui/stat-tile";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@ds/ui/table";
+import NumberFlow from "@number-flow/react";
 import { useStats } from "@/hooks/use-stats";
 import { useDaily, useHourly, useTopZones } from "@/hooks/use-insights";
 
@@ -34,9 +35,34 @@ const money = (value: number) =>
 export default function DashboardPage() {
   const { data: stats, error } = useStats();
   const tiles = [
-    { label: "Total Trips", value: stats ? stats.trips.toLocaleString() : "—" },
-    { label: "Revenue", value: stats ? money(stats.revenue) : "—" },
-    { label: "Avg Distance", value: stats ? `${stats.avgDistance} mi` : "—" },
+    {
+      label: "Total Trips",
+      value: stats ? <NumberFlow value={stats.trips} locales="en-US" /> : "—",
+    },
+    {
+      label: "Revenue",
+      value: stats ? (
+        <NumberFlow
+          value={stats.revenue}
+          locales="en-US"
+          format={{ style: "currency", currency: "USD", maximumFractionDigits: 0 }}
+        />
+      ) : (
+        "—"
+      ),
+    },
+    {
+      label: "Avg Distance",
+      value: stats ? (
+        <NumberFlow
+          value={stats.avgDistance}
+          suffix=" mi"
+          format={{ minimumFractionDigits: 2, maximumFractionDigits: 2 }}
+        />
+      ) : (
+        "—"
+      ),
+    },
     { label: "Latest Pickup", value: stats ? stats.latestPickup : "—" },
   ];
   return (

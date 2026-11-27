@@ -1,30 +1,20 @@
 // First bulk load: reads one month's Parquet file into `trips`.
 // Days from STREAM_FROM_DAY on are held back for the producer to stream in live.
 //
-//   pnpm load:initial                                  (default file below)
+//   pnpm load:initial                                  (default file)
 //   pnpm load:initial data/yellow_tripdata_2024-02.parquet
 import "dotenv-flow/config";
-import { readFile } from "node:fs/promises";
-import { basename } from "node:path";
-import { parquetMetadataAsync, parquetReadObjects } from "hyparquet";
-import { compressors } from "hyparquet-compressors";
 import { db } from "../lib/clickhouse";
+import { streamFromDay } from "../lib/config";
+import { DEFAULT_FILE, openParquet, streamStart } from "../lib/parquet";
 import { toTrip, type Trip } from "../ingest/trip";
 
-const FILE = process.argv[2] ?? "data/yellow_tripdata_2024-01.parquet";
+const FILE = process.argv[2] ?? DEFAULT_FILE;
 const CHUNK_ROWS = 100_000;
-const STREAM_FROM_DAY = 25;
 
 const main = async () => {
-  // The month comes from the file name, e.g. "yellow_tripdata_2024-01.parquet" → "2024-01".
-  const month = basename(FILE).match(/(\d{4}-\d{2})\.parquet$/)?.[1];
-  if (!month) throw new Error(`Can't read the month from the file name: ${FILE}`);
-  const streamFrom = `${month}-${STREAM_FROM_DAY} 00:00:00`;
-
-  // The whole file (~50 MB) as an ArrayBuffer, which hyparquet reads directly.
-  const buf = await readFile(FILE);
-  const file = buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
-  const totalRows = Number((await parquetMetadataAsync(file)).num_rows);
+  const { month, totalRows, readRows } = await openParquet(FILE);
+  const streamFrom = streamStart(month, streamFromDay());
   console.log(`📂 ${FILE}: ${totalRows.toLocaleString()} rows, month ${month}`);
 
   let loaded = 0;
@@ -33,7 +23,7 @@ const main = async () => {
 
   for (let rowStart = 0; rowStart < totalRows; rowStart += CHUNK_ROWS) {
     const rowEnd = Math.min(rowStart + CHUNK_ROWS, totalRows);
-    const rows = await parquetReadObjects({ file, compressors, rowStart, rowEnd });
+    const rows = await readRows(rowStart, rowEnd);
 
     const values: Trip[] = [];
     for (const raw of rows) {

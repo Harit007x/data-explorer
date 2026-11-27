@@ -16,3 +16,13 @@ export const clickhouseConfig = () => ({
   password: process.env.CLICKHOUSE_PASSWORD || "admin",
   database: process.env.CLICKHOUSE_DB || "analytics",
 });
+
+/** How to reach SQS. Without SQS_ENDPOINT the client talks to real AWS. */
+export const sqsConfig = () => ({
+  region: process.env.AWS_REGION || "us-east-1",
+  endpoint: process.env.SQS_ENDPOINT || undefined,
+  queueUrl: process.env.SQS_QUEUE_URL || "http://localhost:9324/000000000000/trips",
+});
+
+/** Trips from this day of the month on are streamed live; earlier days are loaded at the start. */
+export const streamFromDay = () => Number(process.env.STREAM_FROM_DAY) || 25;
