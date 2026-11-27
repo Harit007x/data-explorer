@@ -17,6 +17,16 @@ export const clickhouseConfig = () => ({
   database: process.env.CLICKHOUSE_DB || "analytics",
 });
 
+/** The read-only ClickHouse user that runs SQL written by the AI (created in schema.sql). */
+export const explorerConfig = () => ({
+  ...clickhouseConfig(),
+  username: process.env.CLICKHOUSE_EXPLORER_USER || "explorer",
+  password: process.env.CLICKHOUSE_EXPLORER_PASSWORD || "explorer",
+});
+
+/** The Claude model that writes SQL and summaries. The API key comes from ANTHROPIC_API_KEY. */
+export const claudeModel = () => process.env.CLAUDE_MODEL || "claude-haiku-5-5";
+
 /** How to reach SQS. Without SQS_ENDPOINT the client talks to real AWS. */
 export const sqsConfig = () => ({
   region: process.env.AWS_REGION || "us-east-1",

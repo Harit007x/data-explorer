@@ -50,3 +50,38 @@ AS SELECT
     sum(total_amount) AS revenue
 FROM trips FINAL
 GROUP BY day, pu_zone_id;
+
+-- One row per question asked in the chat: what happened and how many tokens it used.
+CREATE TABLE IF NOT EXISTS llm_log
+(
+    asked_at      DateTime DEFAULT now(),
+    question      String,
+    status        LowCardinality(String),  -- answered, blocked, cannot_answer, error
+    sql           String,
+    result_rows   UInt32,
+    input_tokens  UInt32,
+    output_tokens UInt32,
+    duration_ms   UInt32,
+    model         LowCardinality(String)
+)
+ENGINE = MergeTree
+ORDER BY asked_at;
+
+-- The user that runs SQL written by the AI. Read-only, limited time and rows, and FINAL is applied
+-- to every table automatically. CONST means a query can't change these.
+-- (Our code also wraps every query in LIMIT 1000; the row limit here is the backstop.)
+CREATE USER OR REPLACE explorer IDENTIFIED BY 'explorer'
+SETTINGS
+    readonly = 2,
+    max_execution_time = 5 CONST,
+    max_result_rows = 1000 CONST,
+    result_overflow_mode = 'throw' CONST,
+    final = 1 CONST;
+
+-- It can read only these tables and columns. Nothing else: no other tables, no system tables,
+-- no files or URLs.
+GRANT SELECT(vendor_id, pickup_at, dropoff_at, pu_zone_id, do_zone_id, passenger_count, ratecode_id,
+             payment_type, trip_distance, fare_amount, tip_amount, total_amount)
+    ON analytics.trips TO explorer;
+GRANT SELECT(zone_id, borough, zone, service_zone) ON analytics.zones TO explorer;
+GRANT SELECT(day, pu_zone_id, trips, revenue) ON analytics.zone_daily TO explorer;

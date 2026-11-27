@@ -1,16 +1,16 @@
 # Data Explorer
 
-Ask questions about NYC taxi trips in plain English and get a chart and a short answer.
+Ask questions about NYC taxi trips in plain English and get a chart and a short answer, while new trips keep streaming in.
 
 ## Status
 
-| Part                    | State                                                |
-| ----------------------- | ---------------------------------------------------- |
-| 1. Ingestion pipeline   | Initial load done                                    |
-| 2. Database and queries | Done: ClickHouse, 3 queries, 1 measured optimisation |
-| 3. AI query layer       | To do                                                |
-| 4. Frontend             | Dashboard with live data done. Chat page: to do      |
-| 5. Cost and scale notes | To do                                                |
+| Part                    | State                                                            |
+| ----------------------- | ---------------------------------------------------------------- |
+| 1. Ingestion pipeline   | Done: initial load, producer, worker, retries, dead-letter queue |
+| 2. Database and queries | Done: ClickHouse, 3 queries, 1 measured optimisation             |
+| 3. AI query layer       | To do                                                            |
+| 4. Frontend             | Live dashboard done (refreshes every 5 s). Chat page: to do      |
+| 5. Cost and scale notes | To do                                                            |
 
 ## Setup
 
@@ -40,6 +40,16 @@ pnpm dev                              # in saasmax-be
 cd ../saasmax-fe && pnpm install && pnpm dev
 ```
 
+**Start the live stream** (two more terminals, both in `saasmax-be`):
+
+```bash
+pnpm worker                           # takes batches off the queue and inserts them
+pnpm producer                         # streams Jan 25–31 at 500 rows/s (skips ~30 s first)
+ROWS_PER_SECOND=2000 pnpm producer    # faster
+```
+
+Queue counts: http://localhost:9325. The dashboard picks up new trips within 5 s.
+
 ## Dataset
 
 NYC yellow taxi trips, **January 2024** (2,964,624 rows), plus the taxi zone lookup.
@@ -57,9 +67,36 @@ NYC yellow taxi trips, **January 2024** (2,964,624 rows), plus the taxi zone loo
 
 Rows with no `passenger_count` / `RatecodeID` are kept: they are ~140k real flex-fare trips. Dropping refunds means revenue is gross, not net.
 
-**Trip ID.** There is no unique ID, so `trip_id` = sha256 of vendor, pickup time, dropoff time, pickup zone, dropoff zone, distance and fare. Rows are checked first and hashed after (`src/ingest/trip.ts`), so the same trip always gets the same ID.
+**Trip ID.** There is no unique ID, so `trip_id` = sha256 of vendor, pickup time, dropoff time, pickup zone, dropoff zone, distance and fare. Rows are checked first and hashed after (`src/ingest/trip.ts`). The initial load and the worker use this same code, so the same trip always gets the same ID.
 
 **Result of the initial load:** 2,183,764 trips loaded (Jan 1–24), 686,159 kept for the stream, 94,701 rejected, 0 duplicate IDs.
+
+## Live ingestion
+
+```
+producer ──batches of 100 rows──▶ SQS queue "trips" ──▶ worker ──▶ ClickHouse
+                                        └── failed 5 times ──▶ "trips-dlq"
+```
+
+- **Producer** (`src/scripts/producer.ts`): replays trips from `STREAM_FROM_DAY` (25) on, at `ROWS_PER_SECOND` (500) in messages of `ROWS_PER_BATCH` (100). About 1% of rows are sent twice and 1% are sent as broken copies, on purpose.
+- **Worker** (`src/worker.ts`): a separate process, so ingestion never slows the API. Takes up to 10 messages at a time, checks every row, inserts the good ones, then deletes the message.
+- **AWS SDK** against ElasticMQ. Removing `SQS_ENDPOINT` and setting real keys points the same code at AWS SQS.
+
+| Requirement                    | How                                                                                                                                                              |
+| ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Retries with backoff           | A failed batch isn't deleted; it comes back after 2 s, 4 s, 8 s, 16 s, 32 s                                                                                      |
+| Dead-letter queue              | After 5 failed tries the queue moves the batch to `trips-dlq` (`maxReceiveCount` in `elasticmq.conf`)                                                            |
+| Idempotency                    | Same trip → same `trip_id` → `ReplacingMergeTree` keeps one copy. The message is deleted only after the insert, so a crash means "processed twice", never "lost" |
+| Bad rows don't stop the stream | Each row is checked on its own; bad ones are counted and logged by reason, the rest of the batch goes in                                                         |
+
+**Tested locally:**
+
+| Test                                       | Result                                                                      |
+| ------------------------------------------ | --------------------------------------------------------------------------- |
+| Stream with duplicates and broken rows     | Stored rows = unique trip IDs (2,224,870 = 2,224,870), even without `FINAL` |
+| Stop ClickHouse mid-stream, start it again | Batches retried (`ECONNREFUSED`), then inserted; nothing lost               |
+| Send a message that isn't JSON             | Tried 5 times over ~1 min, then moved to `trips-dlq`                        |
+| Stop the worker                            | Batches wait in the queue; on restart it catches up                         |
 
 ## Database: ClickHouse
 
@@ -69,7 +106,7 @@ Rows with no `passenger_count` / `RatecodeID` are kept: they are ~140k real flex
 
 **Limits:**
 - Slow at fetching or updating single rows. This app doesn't need that.
-- Duplicates are removed in the background, not on insert (see below).
+- Duplicates arriving in separate inserts are removed in the background, not straight away (see below).
 - Joins are fine for small lookup tables like `zones`, but weaker than in Postgres for big ones.
 
 ## Design trade-offs
@@ -110,6 +147,8 @@ _To do (Part 5)._
 
 - Force ClickHouse to merge parts on a schedule, so `FINAL` stays cheap. Measured: 0.06 s / 185 MB with 4 parts vs 0.02 s / 35 MB with 1 part.
 - Store `trip_id` as a 128-bit number instead of 64-character text, so the duplicate check reads about 4x less.
+- A script to send batches from the dead-letter queue back to the main queue once the problem is fixed.
+- ElasticMQ keeps messages in memory, so a restart loses waiting batches. Real SQS stores them for up to 14 days.
 
 ## Repo layout
 
@@ -119,6 +158,9 @@ saasmax-be/                  API (Express + TypeScript)
   src/db/schema.sql            tables and the zone_daily view
   src/ingest/trip.ts           row rules + trip ID
   src/scripts/load-initial.ts  initial Parquet load
+  src/scripts/producer.ts      live stream to SQS
+  src/worker.ts                SQS → ClickHouse, retries, DLQ
+  src/lib/                     ClickHouse, SQS, Parquet and config helpers
   src/controllers/             stats and insights endpoints
 saasmax-fe/                  Web app (React + Vite)
   src/services/, src/hooks/    API calls and data hooks

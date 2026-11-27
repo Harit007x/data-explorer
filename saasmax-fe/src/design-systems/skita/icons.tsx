@@ -23,4 +23,11 @@ export {
   RiTaxiLine as TaxiIcon,
   RiRouteLine as RouteIcon,
   RiTimeLine as ClockIcon,
+  RiChat3Line as ChatIcon,
+  RiSendPlane2Line as SendIcon,
+  RiCodeSSlashLine as CodeIcon,
+  RiForbidLine as BlockedIcon,
+  RiQuestionLine as QuestionIcon,
+  RiTableLine as TableIcon,
+  RiDeleteBinLine as DeleteIcon,
 } from "@remixicon/react";

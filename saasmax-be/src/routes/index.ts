@@ -1,5 +1,8 @@
 import { Router } from "express";
+import { z } from "zod";
 import { getHealth } from "../controllers/health.controller";
+import { postQuery } from "../controllers/query.controller";
+import { validate } from "../middlewares/validate";
 import { getStats } from "../controllers/stats.controller";
 import { getDaily, getHourly, getTopZones } from "../controllers/insights.controller";
 
@@ -11,6 +14,11 @@ router.get("/stats", getStats);
 router.get("/insights/hourly", getHourly);
 router.get("/insights/top-zones", getTopZones);
 router.get("/insights/daily", getDaily);
+router.post(
+  "/query",
+  validate(z.object({ body: z.object({ question: z.string().trim().min(1).max(500) }) })),
+  postQuery
+);
 
 // Anything else under /api is a JSON 404, not Express's HTML page.
 router.use((req, res) => {

@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { DashboardIcon } from "@ds/icons";
+import { ChatIcon, DashboardIcon } from "@ds/icons";
 
 export type NavItem = {
   title: string;
@@ -19,6 +19,9 @@ export type NavGroup = { title: string; items: NavItem[] };
 export const NAV: NavGroup[] = [
   {
     title: "Main",
-    items: [{ title: "Dashboard", path: "/dashboard", icon: <DashboardIcon /> }],
+    items: [
+      { title: "Dashboard", path: "/dashboard", icon: <DashboardIcon /> },
+      { title: "Ask the data", path: "/explorer", icon: <ChatIcon /> },
+    ],
   },
 ];
