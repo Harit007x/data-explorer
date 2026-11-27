@@ -20,4 +20,7 @@ export {
   RiShoppingBag3Line as ShoppingBagIcon,
   RiUserAddLine as UserAddIcon,
   RiErrorWarningLine as WarningIcon,
+  RiTaxiLine as TaxiIcon,
+  RiRouteLine as RouteIcon,
+  RiTimeLine as ClockIcon,
 } from "@remixicon/react";

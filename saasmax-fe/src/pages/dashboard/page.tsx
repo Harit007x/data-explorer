@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { Bar, BarChart, CartesianGrid, XAxis } from "recharts";
-import { BarChartIcon, CalendarIcon, CheckCircleFillIcon, ChevronDownIcon, CloseCircleFillIcon, DollarCircleIcon, LoaderIcon, SearchIcon, ShoppingBagIcon, UserAddIcon } from "@ds/icons";
+import { CalendarIcon, CheckCircleFillIcon, ChevronDownIcon, ClockIcon, CloseCircleFillIcon, DollarCircleIcon, LoaderIcon, RouteIcon, SearchIcon, TaxiIcon } from "@ds/icons";
 
 import { Badge } from "@ds/ui/badge";
 import { Button } from "@ds/ui/button";
@@ -31,27 +31,36 @@ import {
 import {
   BREAKDOWN,
   SALES,
-  STATS,
+  // STATS,
   TRANSACTIONS,
   type Period,
   type TransactionStatus,
 } from "./sample-data";
+import { useStats } from "@/hooks/use-stats";
 
 const STAT_ICONS = [
+  <TaxiIcon key="trips" />,
   <DollarCircleIcon key="revenue" />,
-  <ShoppingBagIcon key="orders" />,
-  <UserAddIcon key="customers" />,
-  <BarChartIcon key="conversion" />,
+  <RouteIcon key="distance" />,
+  <ClockIcon key="latest" />,
 ];
 
 const money = (value: number) =>
   value.toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
+
 
 /**
  * An example dashboard that shows the design system at work: KPI tiles,
  * two charts and a table. Its numbers come from `sample-data.ts`.
  */
 export default function DashboardPage() {
+  const { data: stats, error } = useStats();
+  const tiles = [
+    { label: "Total Trips", value: stats ? stats.trips.toLocaleString() : "—" },
+    { label: "Revenue", value: stats ? money(stats.revenue) : "—" },
+    { label: "Avg Distance", value: stats ? `${stats.avgDistance} mi` : "—" },
+    { label: "Latest Pickup", value: stats ? stats.latestPickup : "—" },
+  ];
   return (
     <Page>
       <PageSection>
@@ -59,15 +68,16 @@ export default function DashboardPage() {
           title="Dashboard"
           actions={<RangePicker />}
         />
+        <p>{error?.message}</p>
         <TileGrid>
-          {STATS.map((stat, index) => (
+          {tiles.map((stat, index) => (
             <StatTile
               key={stat.label}
               label={stat.label}
               value={stat.value}
-              tone={stat.tone}
+              // tone={stat.tone}
               icon={STAT_ICONS[index]}
-              change={stat.change}
+            // change={stat.change}
             />
           ))}
         </TileGrid>
