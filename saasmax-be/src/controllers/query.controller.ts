@@ -103,10 +103,14 @@ export const postQuery = async (req: Request, res: Response) => {
     }
   } catch (err) {
     console.error("query failed:", err);
-    send("error", { message: friendlyError(err) });
+    // "service": the AI service or its key failed (not the model's fault). "query": anything else.
+    const kind =
+      err instanceof Anthropic.APIError || !process.env.ANTHROPIC_API_KEY ? "service" : "query";
+    send("error", { message: friendlyError(err), kind });
   }
 
-  send("done", { status });
+  // Tokens and model are sent too, so the eval can measure cost per question.
+  send("done", { status, model: claudeModel(), usage: usage });
   res.end();
 
   const durationMs = Date.now() - started;

@@ -14,7 +14,8 @@
     "format": "prettier --write .",
     "load:initial": "ts-node src/scripts/load-initial.ts",
     "producer": "ts-node src/scripts/producer.ts",
-    "worker": "ts-node src/worker.ts"
+    "worker": "ts-node src/worker.ts",
+    "eval": "ts-node src/scripts/eval.ts"
   },
   "license": "UNLICENSED",
   "packageManager": "pnpm@10.12.4",
