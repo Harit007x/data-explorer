@@ -6,7 +6,7 @@
 import "dotenv-flow/config";
 import { SendMessageCommand } from "@aws-sdk/client-sqs";
 import { streamFromDay } from "../lib/config";
-import { DEFAULT_FILE, openParquet, streamStart } from "../lib/parquet";
+import { DEFAULT_FILE, ensureTripsFile, openParquet, streamStart } from "../lib/parquet";
 import { queueUrl, sqs } from "../lib/sqs";
 import type { RawTrip } from "../ingest/trip";
 
@@ -38,6 +38,7 @@ const toJson = (value: unknown) =>
   JSON.stringify(value, (_key, v) => (typeof v === "bigint" ? Number(v) : v));
 
 const main = async () => {
+  await ensureTripsFile(FILE);
   const { month, totalRows, readRows } = await openParquet(FILE);
   const streamFrom = streamStart(month, streamFromDay());
   console.log(

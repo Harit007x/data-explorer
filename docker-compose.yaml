@@ -1,3 +1,23 @@
+# docker compose up --build                       everything: database, queue, setup, API, worker, web
+# docker compose --profile stream up producer     start the live stream
+
+# Shared by setup, api, worker and producer: same image, same settings, different commands.
+x-backend: &backend
+  build: ./saasmax-be
+  image: data-explorer-backend
+  restart: unless-stopped
+  env_file:
+    - path: ./saasmax-be/.env # optional: ANTHROPIC_API_KEY for the chat
+      required: false
+  environment:
+    # Inside Docker, services reach each other by name, not localhost.
+    CLICKHOUSE_URL: http://clickhouse:8123
+    SQS_ENDPOINT: http://elasticmq:9324
+    SQS_QUEUE_URL: http://elasticmq:9324/000000000000/trips
+    DOTENV_FLOW_SILENT: "true" # settings come from here, not a .env file inside the container
+  volumes:
+    - trip_data:/app/data # the downloaded Parquet file, shared by setup and producer
+
 services:
   clickhouse:
     image: clickhouse/clickhouse-server:25.8
@@ -32,5 +52,51 @@ services:
     volumes:
       - ./saasmax-be/elasticmq.conf:/opt/elasticmq.conf:ro
 
+  # Runs once and exits: tables → zone names → trips file → initial load (skips what's done).
+  setup:
+    <<: *backend
+    command: ["node", "dist/scripts/setup.js"]
+    restart: "no"
+    depends_on:
+      clickhouse:
+        condition: service_healthy
+
+  api:
+    <<: *backend
+    command: ["node", "dist/server.js"]
+    ports:
+      - "5000:5000"
+    depends_on:
+      setup:
+        condition: service_completed_successfully
+
+  # Takes trip batches off the queue and inserts them.
+  worker:
+    <<: *backend
+    command: ["node", "dist/worker.js"]
+    depends_on:
+      setup:
+        condition: service_completed_successfully
+      elasticmq:
+        condition: service_started
+
+  # The live stream. Starts only when asked: docker compose --profile stream up producer
+  producer:
+    <<: *backend
+    command: ["node", "dist/scripts/producer.js"]
+    restart: "no"
+    profiles: ["stream"]
+    depends_on:
+      setup:
+        condition: service_completed_successfully
+
+  web:
+    build: ./saasmax-fe
+    image: data-explorer-web
+    restart: unless-stopped
+    ports:
+      - "5173:80"
+
 volumes:
   clickhouse_data:
+  trip_data:

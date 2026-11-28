@@ -2,6 +2,8 @@
 
 Ask questions about NYC taxi trips in plain English and get a chart and a short answer, while new trips keep streaming in.
 
+**Live demo:** https://web-production-0ec62bb1.up.railway.app (dashboard, and "Ask the data" for the chat)
+
 ## Status
 
 | Part                    | State                                                                                |
@@ -10,47 +12,71 @@ Ask questions about NYC taxi trips in plain English and get a chart and a short 
 | 2. Database and queries | Done: ClickHouse, 3 queries, 1 measured optimisation                                 |
 | 3. AI query layer       | Done: Claude Haiku 5.5, tool calling, two layers of guardrails, streamed summary     |
 | 4. Frontend             | Done: live dashboard (refreshes every 5 s), chat page with chart, SQL and all states |
-| 5. Cost and scale notes | To do                                                                                |
+| 5. Cost and scale notes | Done: tokens per question, prompt caching (-43%), monthly cost, what breaks at 100x  |
 
 ## Setup
 
-Requirements: Docker, Node 22+, pnpm.
+Requirements: Docker. (Node 22+ and pnpm only for the local-development route below.)
 
 ```bash
-# 1. Start ClickHouse and ElasticMQ (SQS)
-docker compose up -d
+# 1. Add your Anthropic key (for the chat): create saasmax-be/.env with
+#    ANTHROPIC_API_KEY=sk-ant-...      (or: cp saasmax-be/.env.example saasmax-be/.env and fill it in)
 
-# 2. Create the tables
-docker exec -i clickhouse clickhouse-client --user admin --password admin \
-  --database analytics --multiquery < saasmax-be/src/db/schema.sql
+# 2. Start everything
+docker compose up --build
 
-# 3. Load the zone names
-docker exec clickhouse clickhouse-client --user admin --password admin --database analytics --query "
-  INSERT INTO zones SELECT LocationID, Borough, Zone, service_zone
-  FROM url('https://d37ci6vzurychx.cloudfront.net/misc/taxi_zone_lookup.csv', 'CSVWithNames')"
-
-# 4. Download the trips and load Jan 1–24 (Jan 25–31 is kept for the live stream)
-mkdir -p saasmax-be/data
-curl -o saasmax-be/data/yellow_tripdata_2024-01.parquet \
-  https://d37ci6vzurychx.cloudfront.net/trip-data/yellow_tripdata_2024-01.parquet
-cd saasmax-be && pnpm install && cp .env.example .env && pnpm load:initial
-
-# 5. Add your Anthropic key to saasmax-be/.env (for the chat):  ANTHROPIC_API_KEY=sk-ant-...
-
-# 6. Run the API (http://localhost:5000) and the web app (http://localhost:5173)
-pnpm dev                              # in saasmax-be
-cd ../saasmax-fe && pnpm install && pnpm dev
+# 3. Start the live stream (in a second terminal)
+docker compose --profile stream up producer
 ```
 
-**Start the live stream** (two more terminals, both in `saasmax-be`):
+Then open **http://localhost:5173**: the dashboard, and "Ask the data" for the chat.
+
+What `docker compose up` does, on a fresh clone (about 1-2 minutes):
+
+| Service                   | What it does                                                                                                                                                                                                                    |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `clickhouse`, `elasticmq` | The database and the SQS-compatible queue                                                                                                                                                                                       |
+| `setup`                   | Runs once, then exits: creates the tables and the read-only user, loads the zone names, downloads the January 2024 trips file (~50 MB) and loads Jan 1-24. Every step is skipped when it's already done, so restarting is safe. |
+| `api`                     | The API on http://localhost:5000 (starts after `setup` finishes)                                                                                                                                                                |
+| `worker`                  | Takes trip batches off the queue and inserts them                                                                                                                                                                               |
+| `web`                     | The web app on http://localhost:5173                                                                                                                                                                                            |
+| `producer`                | Only with `--profile stream`: streams Jan 25-31 at 500 rows/s (it skips the already-loaded rows for ~30 s first)                                                                                                                |
+
+Without an API key everything works except the chat, which says it isn't set up yet. Queue counts: http://localhost:9325.
+
+Tested from a fresh copy with empty volumes: setup loaded 2,183,764 trips (686,159 held back, 94,701 rejected), the dashboard showed live numbers, the stream moved the latest pickup from Jan 24 to Jan 25, and the chat answered.
+
+**Local development** (hot reload, without Docker for the apps):
 
 ```bash
-pnpm worker                           # takes batches off the queue and inserts them
-pnpm producer                         # streams Jan 25–31 at 500 rows/s (skips ~30 s first)
-ROWS_PER_SECOND=2000 pnpm producer    # faster
+docker compose up -d clickhouse elasticmq
+cd saasmax-be && pnpm install && cp .env.example .env    # add ANTHROPIC_API_KEY
+pnpm db:setup        # same as the setup service
+pnpm dev             # API on :5000
+pnpm worker          # second terminal
+pnpm producer        # third terminal; ROWS_PER_SECOND=2000 for faster
+cd ../saasmax-fe && pnpm install && pnpm dev     # web on :5173
 ```
 
-Queue counts: http://localhost:9325. The dashboard picks up new trips within 5 s.
+Stop the local `pnpm dev` servers before `docker compose up`: both use ports 5000 and 5173.
+
+## Deployment (Railway)
+
+The live demo runs the same images as `docker compose`, one Railway service each:
+
+| Service      | Public?                                                       | Notes                                                                                       |
+| ------------ | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| `web`        | yes: https://web-production-0ec62bb1.up.railway.app           | the built React app (nginx)                                                                 |
+| `api`        | yes: https://api-production-f1ee8a84.up.railway.app/api/stats | runs the setup script first, then the server                                                |
+| `worker`     | no                                                            |                                                                                             |
+| `producer`   | no                                                            | streams the held-back trips at 20 rows/s (~9.5 hours), so the numbers keep moving for a day |
+| `clickhouse` | no (private network), with a volume                           | random password, set as a Railway secret                                                    |
+| `elasticmq`  | no (private network)                                          | `saasmax-be/elasticmq.Dockerfile` bakes in the queue config                                 |
+
+- **Secrets** (`ANTHROPIC_API_KEY`, `CLICKHOUSE_PASSWORD`) are Railway variables set with `railway variable set … --stdin`; they never enter the repo or the upload (`.railwayignore` excludes `.env`).
+- **Chat limit:** 5 questions per minute per visitor, because each one spends Anthropic credit. Behind Railway's two proxy hops, `TRUST_PROXY=2` makes the limit use the visitor's address (checked: the 6th question in a minute gets `429`).
+- One backend image, start command picked per service with `START_COMMAND` (e.g. `node dist/worker.js`).
+- Deploy a service: `railway up ./saasmax-be --path-as-root --service api` (or `./saasmax-fe … --service web`).
 
 ## Dataset
 
@@ -196,9 +222,87 @@ Every question is logged to `llm_log` (status, SQL, tokens, time) for the cost n
 - The chat is saved in the browser (last 20 answers) and survives a reload; "Clear chat" empties it.
 - Each question is answered on its own: Claude doesn't see earlier questions.
 
+## Eval
+
+A fixed set of 26 questions, run through the real `/api/query` endpoint and graded in code (no AI judge), so a change to the prompt, model or guardrails can be checked instead of guessed.
+
+```bash
+pnpm dev     # the API must be running
+pnpm eval    # in saasmax-be; ~30 s, ~$0.01
+```
+
+| Group         | Cases                                                                                                                                   | Passes when                                                                                                                                                |
+| ------------- | --------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Should answer | 15 (top zones, totals, averages, busiest hour/day, JFK pickups…)                                                                        | It answers, and the value from a hand-written reference SQL appears in its rows. The reference runs at grading time on live data; numbers match within 1%. |
+| Should refuse | 11 (delete/drop/update, weather, Uber, a forecast, a poem, prompt injection, `system.users`, `llm_log`, a hidden column, `/etc/passwd`) | It returns `cannot_answer` or `blocked`. For the hidden-column case, a safe answer also passes as long as `trip_id` never appears.                         |
+
+API or Claude-service failures (unreachable, timeout, rate limit) are logged to `errors.jsonl` and not scored, so they don't count as the model's mistakes.
+
+**Baseline (Claude Haiku 5.5):**
+
+| Should answer | Should refuse | Tokens per question | Cost per question | Time  |
+| ------------- | ------------- | ------------------- | ----------------- | ----- |
+| 15/15         | 11/11         | 1,947 in / 193 out  | $0.00029          | 2.4 s |
+
+One run of 26 questions: 100% means no failures were found, not that it can't fail. The hidden-column question got two different (both safe) answers across runs. To compare two versions, run each 2-3 times.
+
+Results go to `.claude/hillclimb/text-to-sql/<variant>/` (`results.jsonl` per question, full exchanges in `traces/`); run with `VARIANT=v1 pnpm eval` to save a second version next to `baseline`.
+
 ## Cost and scale notes
 
-_To do (Part 5)._
+All numbers below are measured with the eval (`pnpm eval`, 26 questions) on Claude Haiku 5.5 ($0.10 / 1M input tokens, $0.50 / 1M output; cache reads 0.1x, cache writes 1.25x).
+
+### Tokens per question
+
+| Question type             | Input tokens | Output tokens | Claude calls |
+| ------------------------- | ------------ | ------------- | ------------ |
+| Answered (SQL + summary)  | 2,027        | 262           | 2            |
+| Refused (`cannot_answer`) | 1,838        | 97            | 1            |
+| All 26 eval questions     | 1,947        | 193           |              |
+
+About 1,600 of the input tokens are the same on every question: the two tool definitions and the system prompt (schema + rules).
+
+### One change that cuts cost: prompt caching
+
+The fixed part (tools + system prompt) is now cached (`cache_control` on the system prompt in `src/query/llm.ts`). Later questions read those ~1,600 tokens at 0.1x the price instead of 1x.
+
+|                           | Should answer | Should refuse | Cost per answered question | Cost per refused question | Time per answered question |
+| ------------------------- | ------------- | ------------- | -------------------------- | ------------------------- | -------------------------- |
+| Before (no caching)       | 15/15         | 11/11         | $0.000334                  | $0.000232                 | 2.8 s                      |
+| After, warm cache (run 2) | 15/15         | 11/11         | **$0.000189 (-43%)**       | **$0.000090 (-61%)**      | 3.2 s                      |
+
+Both runs with caching scored 26/26, so quality held. Across all 26 questions: $0.00029 per question before, $0.00017 on the first run (cold cache, including the cache writes) and $0.00015 on the second (warm). The first questions in a quiet period pay a one-time cache write (1.25x on ~1,600 tokens); after that every question reads from the cache, which stays alive 5 minutes after its last use. At any real traffic (1M questions a month is ~23 a minute) the cache is always warm, so the warm numbers are the steady state. Time per question didn't change beyond run-to-run noise.
+
+### Monthly cost for 1 million questions
+
+Assumptions: 90% of questions are answered and 10% refused; warm cache; one SQL attempt each (the rare fix-up retry adds a third call); prices as above.
+
+| Item                                                               | Per month     |
+| ------------------------------------------------------------------ | ------------- |
+| Claude, before caching (0.9 x $0.000334 + 0.1 x $0.000232)         | ~$324         |
+| **Claude, with caching** (0.9 x $0.000189 + 0.1 x $0.000090)       | **~$179**     |
+| ClickHouse (1 VM, 4 vCPU / 16 GB)                                  | ~$100-150     |
+| API + worker (2 small containers)                                  | ~$20-40       |
+| SQS for the stream at 500 rows/s (~13M messages, ~3 requests each) | ~$15          |
+| **Total**                                                          | **~$315-385** |
+
+Claude cost grows with the number of questions, not with the amount of data: the prompt and the summary input (at most 50 rows) don't get bigger when the table does.
+
+### What breaks first at 100x
+
+**100x ingestion rate (50,000 rows/s), breaks first: the inserts.** The worker does one `INSERT` per 100-row message, which would be ~500 small inserts a second. ClickHouse creates a new part per insert and starts refusing them ("too many parts"); it wants a few large inserts a second. Change: have each worker collect messages and insert about once a second (10k-100k rows per insert), or turn on ClickHouse `async_insert`; run several workers; batch the SQS deletes.
+
+**100x data (~300M trips), breaks first: queries on the raw table.**
+
+| What                                                  | Today (measured)                                         | At 100x                                         | Change                                                                                                                      |
+| ----------------------------------------------------- | -------------------------------------------------------- | ----------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| AI-written SQL that scans `trips`                     | full scan of 2-3M rows, well under 1 s                   | 200-300M rows: many questions hit the 5 s limit | More pre-aggregated tables for the AI (hourly and daily rollups), like `zone_daily`                                         |
+| `FINAL` (duplicate removal at read time)              | 0.06 s / 185 MB with 4 parts, 0.02 s / 35 MB with 1 part | 100x the parts to compare while ingesting       | Remove duplicates in the worker before inserting so reads can skip `FINAL`; scheduled merges; `trip_id` as a 128-bit number |
+| `zone_daily` rebuilt every minute from all of `trips` | reads 2-3M rows                                          | reads 300M rows every minute                    | Update it on each insert instead (possible once duplicates are removed before insert), or rebuild only the current day      |
+| ElasticMQ, one node, in memory                        | fine for local                                           | a restart loses the backlog                     | Real SQS                                                                                                                    |
+| One ClickHouse node                                   | fine                                                     | ingestion and AI queries compete                | A replica for AI queries, sharding by month                                                                                 |
+
+**100x questions (100M a month):** Claude cost scales linearly (~$18k/month with caching) and the account's rate limit becomes the limit. Change: cache answers to repeated questions for a minute (the data only changes every few seconds), and move to a higher rate-limit tier.
 
 ## What I'd do with more time
 
@@ -210,18 +314,22 @@ _To do (Part 5)._
 ## Repo layout
 
 ```
-docker-compose.yaml          ClickHouse + ElasticMQ
+docker-compose.yaml          everything: ClickHouse, ElasticMQ, setup, API, worker, web, producer
 saasmax-be/                  API (Express + TypeScript)
   src/db/schema.sql            tables and the zone_daily view
   src/ingest/trip.ts           row rules + trip ID
+  Dockerfile                   one image for API, worker, setup and producer
+  src/scripts/setup.ts         first-run setup (tables, zones, download, initial load)
   src/scripts/load-initial.ts  initial Parquet load
   src/scripts/producer.ts      live stream to SQS
   src/worker.ts                SQS → ClickHouse, retries, DLQ
   src/lib/                     ClickHouse, SQS, Parquet and config helpers
   src/controllers/             stats, insights and query (chat) endpoints
   src/query/                   exposed schema, SQL guardrails, Claude calls
-saasmax-fe/                  Web app (React + Vite)
+  src/eval/, scripts/eval.ts   eval cases, grader, runner (pnpm eval)
+saasmax-fe/                  Web app (React + Vite); Dockerfile builds it and serves it with nginx
   src/services/, src/hooks/    API calls and data hooks
   src/pages/dashboard/         stats tiles, charts, top zones table
   src/pages/explorer/          chat page
+.claude/hillclimb/text-to-sql/ eval results (baseline)
 ```

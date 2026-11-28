@@ -1,0 +1,4 @@
+# Never uploaded to Railway.
+.env
+node_modules
+dist

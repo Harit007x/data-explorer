@@ -13,6 +13,9 @@ import { apiLimit } from "./lib/rate-limit";
 export function createApp() {
   const app = express();
   app.disable("x-powered-by");
+  // Behind a hosting proxy, use the visitor's IP from X-Forwarded-For for rate limits. The value is
+  // the number of proxy hops: Railway has 2 ("visitor, edge proxy"), so TRUST_PROXY=2 there.
+  if (process.env.TRUST_PROXY) app.set("trust proxy", Number(process.env.TRUST_PROXY));
 
   // One line per request: time, method, path.
   app.use((req, _res, next) => {

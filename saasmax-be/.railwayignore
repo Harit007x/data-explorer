@@ -1,0 +1,5 @@
+# Never uploaded to Railway (secrets, dependencies, build output, the downloaded data file).
+.env
+node_modules
+dist
+data

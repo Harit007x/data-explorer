@@ -1,11 +1,24 @@
 // Reads a monthly trips Parquet file. Used by the initial load and the producer.
-import { readFile } from "node:fs/promises";
-import { basename } from "node:path";
+import { existsSync } from "node:fs";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { basename, dirname } from "node:path";
 import { parquetMetadataAsync, parquetReadObjects } from "hyparquet";
 import { compressors } from "hyparquet-compressors";
 import type { RawTrip } from "../ingest/trip";
 
 export const DEFAULT_FILE = "data/yellow_tripdata_2024-01.parquet";
+const DEFAULT_FILE_URL =
+  "https://d37ci6vzurychx.cloudfront.net/trip-data/yellow_tripdata_2024-01.parquet";
+
+/** Downloads the January 2024 trips file if it isn't on disk yet. */
+export const ensureTripsFile = async (path = DEFAULT_FILE) => {
+  if (existsSync(path)) return;
+  console.log("⬇️  Downloading the January 2024 trips file (~50 MB)…");
+  const response = await fetch(DEFAULT_FILE_URL);
+  if (!response.ok) throw new Error(`Download failed: HTTP ${response.status}`);
+  await mkdir(dirname(path), { recursive: true });
+  await writeFile(path, Buffer.from(await response.arrayBuffer()));
+};
 
 export const openParquet = async (path: string) => {
   // The month comes from the file name, e.g. "yellow_tripdata_2024-01.parquet" → "2024-01".

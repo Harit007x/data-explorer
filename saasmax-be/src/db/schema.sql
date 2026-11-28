@@ -67,6 +67,10 @@ CREATE TABLE IF NOT EXISTS llm_log
 ENGINE = MergeTree
 ORDER BY asked_at;
 
+-- Added for prompt caching: prompt tokens read from / written to Claude's cache.
+ALTER TABLE llm_log ADD COLUMN IF NOT EXISTS cache_read_tokens UInt32 DEFAULT 0 AFTER output_tokens;
+ALTER TABLE llm_log ADD COLUMN IF NOT EXISTS cache_write_tokens UInt32 DEFAULT 0 AFTER cache_read_tokens;
+
 -- The user that runs SQL written by the AI. Read-only, limited time and rows, and FINAL is applied
 -- to every table automatically. CONST means a query can't change these.
 -- (Our code also wraps every query in LIMIT 1000; the row limit here is the backstop.)

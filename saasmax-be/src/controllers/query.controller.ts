@@ -8,7 +8,7 @@ import type { Request, Response } from "express";
 import { db, explorerDb } from "../lib/clickhouse";
 import { claudeModel } from "../lib/config";
 import { checkSql } from "../query/guardrails";
-import { askForSql, summarize, type Usage } from "../query/llm";
+import { askForSql, emptyUsage, summarize } from "../query/llm";
 
 type Status = "answered" | "blocked" | "cannot_answer" | "error";
 
@@ -26,7 +26,7 @@ const friendlyError = (err: unknown) => {
 export const postQuery = async (req: Request, res: Response) => {
   const { question } = req.body as { question: string };
   const started = Date.now();
-  const usage: Usage = { input: 0, output: 0 };
+  const usage = emptyUsage();
   let status: Status = "error";
   let finalSql = "";
   let resultRows = 0;
@@ -114,7 +114,9 @@ export const postQuery = async (req: Request, res: Response) => {
   res.end();
 
   const durationMs = Date.now() - started;
-  console.log(`🤖 ${status} in ${durationMs} ms, tokens ${usage.input} in / ${usage.output} out`);
+  console.log(
+    `🤖 ${status} in ${durationMs} ms, tokens ${usage.input} in / ${usage.output} out / ${usage.cacheRead} cached`
+  );
   await db
     .insert({
       table: "llm_log",
@@ -127,6 +129,8 @@ export const postQuery = async (req: Request, res: Response) => {
           result_rows: resultRows,
           input_tokens: usage.input,
           output_tokens: usage.output,
+          cache_read_tokens: usage.cacheRead,
+          cache_write_tokens: usage.cacheWrite,
           duration_ms: durationMs,
           model: claudeModel(),
         },

@@ -31,7 +31,7 @@ type Answer = {
   text: string;
   errorKind?: string;
   model: string;
-  usage: { input: number; output: number };
+  usage: { input: number; output: number; cacheRead: number; cacheWrite: number };
 };
 type Result = { id: string; group: string; pass: boolean; latency: number; answer: Answer };
 
@@ -43,7 +43,7 @@ const ask = async (question: string): Promise<Answer> => {
     rows: [],
     text: "",
     model: "",
-    usage: { input: 0, output: 0 },
+    usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
   };
   const response = await fetch(`${API_URL}/query`, {
     method: "POST",
@@ -121,7 +121,12 @@ const runCase = async (c: EvalCase, results: Result[]) => {
     status: "ok",
     grade: { pass: pass ? 1 : 0 },
     model: answer.model,
-    usage: { input_tokens: answer.usage.input, output_tokens: answer.usage.output },
+    usage: {
+      input_tokens: answer.usage.input,
+      output_tokens: answer.usage.output,
+      cache_read_input_tokens: answer.usage.cacheRead,
+      cache_creation_input_tokens: answer.usage.cacheWrite,
+    },
     latency_s: latency,
     meta: { api_status: answer.status, expected, sql: answer.sql },
   };
@@ -168,17 +173,22 @@ const main = async () => {
 
   const answerCases = results.filter(r => r.group === "answer");
   const refuseCases = results.filter(r => r.group === "refuse");
-  const tokensIn = results.reduce((sum, r) => sum + r.answer.usage.input, 0) / results.length;
-  const tokensOut = results.reduce((sum, r) => sum + r.answer.usage.output, 0) / results.length;
+  // Average tokens per question. Cached prompt tokens are billed at 0.1x (read) or 1.25x (write).
+  const avg = (pick: (u: Answer["usage"]) => number) =>
+    results.reduce((sum, r) => sum + pick(r.answer.usage), 0) / results.length;
+  const [tokensIn, tokensOut] = [avg(u => u.input), avg(u => u.output)];
+  const [cacheRead, cacheWrite] = [avg(u => u.cacheRead), avg(u => u.cacheWrite)];
   const price = PRICES[results[0]?.answer.model] ?? { in: 0, out: 0 };
-  const costPerQuestion = (tokensIn * price.in + tokensOut * price.out) / 1e6;
+  const costPerQuestion =
+    ((tokensIn + cacheRead * 0.1 + cacheWrite * 1.25) * price.in + tokensOut * price.out) / 1e6;
   const latency = results.reduce((sum, r) => sum + r.latency, 0) / results.length;
 
   console.log(`\nShould answer: ${rate(answerCases)}`);
   console.log(`Should refuse: ${rate(refuseCases)}`);
   console.log(`Overall:       ${rate(results)}`);
   console.log(
-    `Per question:  ${Math.round(tokensIn)} in / ${Math.round(tokensOut)} out tokens, ` +
+    `Per question:  ${Math.round(tokensIn)} in + ${Math.round(cacheRead)} cache-read + ` +
+      `${Math.round(cacheWrite)} cache-write / ${Math.round(tokensOut)} out tokens, ` +
       `$${costPerQuestion.toFixed(5)}, ${latency.toFixed(1)} s   (model ${results[0]?.answer.model})`
   );
   console.log(`Not scored (API or service errors): ${CASES.length - results.length}`);

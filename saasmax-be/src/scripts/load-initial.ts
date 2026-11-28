@@ -9,13 +9,13 @@ import { streamFromDay } from "../lib/config";
 import { DEFAULT_FILE, openParquet, streamStart } from "../lib/parquet";
 import { toTrip, type Trip } from "../ingest/trip";
 
-const FILE = process.argv[2] ?? DEFAULT_FILE;
 const CHUNK_ROWS = 100_000;
 
-const main = async () => {
-  const { month, totalRows, readRows } = await openParquet(FILE);
+/** Loads one Parquet file into `trips`. Also used by the setup script (setup.ts). */
+export const loadInitial = async (file: string) => {
+  const { month, totalRows, readRows } = await openParquet(file);
   const streamFrom = streamStart(month, streamFromDay());
-  console.log(`📂 ${FILE}: ${totalRows.toLocaleString()} rows, month ${month}`);
+  console.log(`📂 ${file}: ${totalRows.toLocaleString()} rows, month ${month}`);
 
   let loaded = 0;
   let heldBack = 0;
@@ -44,9 +44,12 @@ const main = async () => {
   console.log(`🚫 Rejected ${rejectedTotal.toLocaleString()}`, rejected);
 };
 
-main()
-  .catch(err => {
-    console.error("❌ Load failed:", err);
-    process.exitCode = 1;
-  })
-  .finally(() => db.close());
+// Run directly (pnpm load:initial), not when imported by setup.ts.
+if (require.main === module) {
+  loadInitial(process.argv[2] ?? DEFAULT_FILE)
+    .catch(err => {
+      console.error("❌ Load failed:", err);
+      process.exitCode = 1;
+    })
+    .finally(() => db.close());
+}

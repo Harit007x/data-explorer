@@ -3,6 +3,7 @@ import { z } from "zod";
 import { getHealth } from "../controllers/health.controller";
 import { postQuery } from "../controllers/query.controller";
 import { validate } from "../middlewares/validate";
+import { limiter } from "../lib/rate-limit";
 import { getStats } from "../controllers/stats.controller";
 import { getDaily, getHourly, getTopZones } from "../controllers/insights.controller";
 
@@ -14,8 +15,10 @@ router.get("/stats", getStats);
 router.get("/insights/hourly", getHourly);
 router.get("/insights/top-zones", getTopZones);
 router.get("/insights/daily", getDaily);
+// Each question costs Anthropic credit, so at most 5 per minute per visitor.
 router.post(
   "/query",
+  limiter(1, 5),
   validate(z.object({ body: z.object({ question: z.string().trim().min(1).max(500) }) })),
   postQuery
 );

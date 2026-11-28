@@ -15,7 +15,8 @@
     "load:initial": "ts-node src/scripts/load-initial.ts",
     "producer": "ts-node src/scripts/producer.ts",
     "worker": "ts-node src/worker.ts",
-    "eval": "ts-node src/scripts/eval.ts"
+    "eval": "ts-node src/scripts/eval.ts",
+    "db:setup": "ts-node src/scripts/setup.ts"
   },
   "license": "UNLICENSED",
   "packageManager": "pnpm@10.12.4",

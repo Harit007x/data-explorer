@@ -7,12 +7,20 @@ let client: Anthropic | undefined;
 /** Created on first use, so the API still starts when ANTHROPIC_API_KEY isn't set yet. */
 const claude = () => (client ??= new Anthropic());
 
-/** Tokens used by one question, across both calls. Logged for the cost notes. */
-export type Usage = { input: number; output: number };
+/**
+ * Tokens used by one question, across both calls. Logged for the cost notes.
+ * cacheRead: prompt tokens served from the cache (billed at 0.1x).
+ * cacheWrite: prompt tokens written to the cache (billed at 1.25x, once per 5 minutes).
+ */
+export type Usage = { input: number; output: number; cacheRead: number; cacheWrite: number };
+
+export const emptyUsage = (): Usage => ({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0 });
 
 const addUsage = (usage: Usage, message: Anthropic.Message) => {
   usage.input += message.usage.input_tokens;
   usage.output += message.usage.output_tokens;
+  usage.cacheRead += message.usage.cache_read_input_tokens ?? 0;
+  usage.cacheWrite += message.usage.cache_creation_input_tokens ?? 0;
 };
 
 export type Chart = { type: "bar" | "line" | "table"; x: string; y: string; title: string };
@@ -102,7 +110,9 @@ export const askForSql = async (
   const message = await claude().messages.create({
     model: claudeModel(),
     max_tokens: 2000,
-    system: SQL_SYSTEM,
+    // The tools and system prompt are the same on every question, so they're cached:
+    // later questions read them at 0.1x the price. (The cache covers everything up to this mark.)
+    system: [{ type: "text", text: SQL_SYSTEM, cache_control: { type: "ephemeral" } }],
     tools: TOOLS,
     tool_choice: { type: "any" }, // must call one of the two tools, never reply with plain text
     messages: [{ role: "user", content }],
