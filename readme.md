@@ -14,12 +14,16 @@ cp saasmax-be/.env.example saasmax-be/.env      # then set ANTHROPIC_API_KEY=sk-
 
 # 2. Start everything
 docker compose up --build
+down : docker compose down
 
-# 3. Start the live stream (second terminal)
+# 3. Start the live stream (second terminal, once step 2 has finished loading)
 docker compose --profile stream up producer
+down : docker compose --profile stream down -v
 ```
 
-Open http://localhost:5173. On first start a `setup` service creates the tables, downloads the January 2024 trips file and loads it (about 1-2 minutes). The stream then replays the rest of the month at 500 rows/s.
+Open http://localhost:5173. On first start a `setup` service creates the tables, downloads the January 2024 trips file and loads it (about 1-2 minutes).
+
+**The dashboard numbers only move after step 3.** The producer skips the already-loaded trips for about 30 s, then streams the rest of the month at 500 rows/s; the dashboard picks up new trips every 5 s.
 
 Local development without Docker for the apps: see [ARCHITECTURE.md](ARCHITECTURE.md#running).
 
