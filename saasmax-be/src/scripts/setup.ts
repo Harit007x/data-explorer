@@ -5,7 +5,9 @@
 import "dotenv-flow/config";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
+import { createClient } from "@clickhouse/client";
 import { db } from "../lib/clickhouse";
+import { clickhouseConfig, explorerConfig } from "../lib/config";
 import { DEFAULT_FILE, ensureTripsFile } from "../lib/parquet";
 import { loadInitial } from "./load-initial";
 
@@ -31,8 +33,17 @@ const waitForClickHouse = async () => {
   throw new Error("ClickHouse didn't start within 60 seconds.");
 };
 
+/** Creates our database. Docker makes it on start; ClickHouse Cloud starts with only "default". */
+const createDatabase = async () => {
+  const { database, ...connection } = clickhouseConfig();
+  const server = createClient(connection);
+  await server.command({ query: `CREATE DATABASE IF NOT EXISTS ${database}` });
+  await server.close();
+};
+
 /** Runs schema.sql one statement at a time (every statement in it is safe to run again). */
 const createTables = async () => {
+  const explorerPassword = explorerConfig().password.replaceAll("\\", "\\\\").replaceAll("'", "\\'");
   const sql = await readFile(SCHEMA_FILE, "utf8");
   const statements = sql
     .split("\n")
@@ -40,7 +51,8 @@ const createTables = async () => {
     .join("\n")
     .split(";")
     .map(statement => statement.trim())
-    .filter(Boolean);
+    .filter(Boolean)
+    .map(statement => statement.replace("{explorer_password}", explorerPassword));
   for (const statement of statements) await db.command({ query: statement });
 };
 
@@ -48,6 +60,7 @@ const main = async () => {
   console.log("⏳ Waiting for ClickHouse…");
   await waitForClickHouse();
 
+  await createDatabase();
   console.log("🧱 Creating tables, the read-only user and the log table…");
   await createTables();
 

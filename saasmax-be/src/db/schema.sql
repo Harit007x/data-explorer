@@ -74,7 +74,8 @@ ALTER TABLE llm_log ADD COLUMN IF NOT EXISTS cache_write_tokens UInt32 DEFAULT 0
 -- The user that runs SQL written by the AI. Read-only, limited time and rows, and FINAL is applied
 -- to every table automatically. CONST means a query can't change these.
 -- (Our code also wraps every query in LIMIT 1000; the row limit here is the backstop.)
-CREATE USER OR REPLACE explorer IDENTIFIED BY 'explorer'
+-- setup.ts fills in the password from CLICKHOUSE_EXPLORER_PASSWORD.
+CREATE USER OR REPLACE explorer IDENTIFIED BY '{explorer_password}'
 SETTINGS
     readonly = 2,
     max_execution_time = 5 CONST,
